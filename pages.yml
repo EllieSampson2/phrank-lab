@@ -1,0 +1,45 @@
+name: Deploy Phrank Lab with HPO
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Download pinned HPO release
+        env:
+          HPO_RELEASE: v2026-09-01
+        run: |
+          set -eu
+          mkdir -p site/data
+          cp index.html site/
+          base="https://github.com/obophenotype/human-phenotype-ontology/releases/download/$HPO_RELEASE"
+          curl --fail --location --retry 3 "$base/hp.obo" -o site/data/hp.obo
+          curl --fail --location --retry 3 "$base/genes_to_phenotype.txt" -o site/data/genes_to_phenotype.txt
+          grep -q 'id: HP:0000118' site/data/hp.obo
+          head -n 30 site/data/genes_to_phenotype.txt | grep -q ncbi_gene_id
+          printf '{"release":"%s","source":"%s"}\n' "$HPO_RELEASE" "$base" > site/data/metadata.json
+          sha256sum site/data/hp.obo site/data/genes_to_phenotype.txt > site/data/SHA256SUMS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
